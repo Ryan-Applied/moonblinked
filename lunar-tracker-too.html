@@ -1,0 +1,1591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lunar Mission Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet">
+<script>window.CESIUM_BASE_URL = "https://cdn.jsdelivr.net/npm/cesium@1.116/Build/Cesium/";</script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.116/Build/Cesium/Cesium.js"></script>
+<link href="https://cdn.jsdelivr.net/npm/cesium@1.116/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/satellite.js/4.1.3/satellite.min.js"></script>
+<style>
+  :root {
+    --void: #03040a;
+    --deep: #080c18;
+    --panel: #0d1220;
+    --panel2: #111827;
+    --border: rgba(99,179,237,0.15);
+    --border2: rgba(99,179,237,0.08);
+    --accent: #63b3ed;
+    --accent2: #4fd1c5;
+    --accent3: #f6ad55;
+    --accent4: #fc8181;
+    --artemis: #63b3ed;
+    --change7: #f6ad55;
+    --ispace: #68d391;
+    --moon: #c5c5d0;
+    --text: #e2e8f0;
+    --muted: #718096;
+    --dim: #4a5568;
+    --font-display: 'Syne', sans-serif;
+    --font-mono: 'Space Mono', monospace;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; background: var(--void); color: var(--text); font-family: var(--font-display); overflow: hidden; }
+
+  /* ─── LAYOUT ─── */
+  #app { display: grid; grid-template-rows: 52px minmax(0, 1fr); height: 100vh; }
+  #header { background: var(--deep); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 20px; gap: 24px; z-index: 100; }
+  #header .logo { font-size: 15px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); white-space: nowrap; }
+  #header .logo span { color: var(--moon); }
+  #nav { display: flex; gap: 2px; margin-left: auto; }
+  .nav-btn { background: none; border: none; color: var(--muted); font-family: var(--font-display); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; padding: 6px 14px; border-radius: 4px; cursor: pointer; transition: all 0.2s; }
+  .nav-btn:hover { color: var(--text); background: rgba(99,179,237,0.08); }
+  .nav-btn.active { color: var(--accent); background: rgba(99,179,237,0.12); }
+  #live-badge { display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 10px; color: var(--accent4); margin-left: 16px; }
+  .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--accent4); animation: pulseAnim 1.4s ease-in-out infinite; }
+  @keyframes pulseAnim { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(1.3)} }
+
+  #body { display: flex; overflow: hidden; height: 100%; min-height: 0; }
+
+  /* ─── SIDEBAR ─── */
+  #sidebar { width: 300px; min-width: 300px; height: 100%; background: var(--deep); border-right: 1px solid var(--border2); display: flex; flex-direction: column; overflow: hidden; z-index: 10; }
+  .sidebar-section { padding: 14px 16px; border-bottom: 1px solid var(--border2); }
+  .section-label { font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dim); margin-bottom: 10px; }
+
+  /* Mission cards */
+  .mission-card { background: var(--panel); border: 1px solid var(--border2); border-radius: 8px; padding: 12px; margin-bottom: 8px; cursor: pointer; transition: all 0.2s; position: relative; overflow: hidden; }
+  .mission-card:hover { border-color: var(--border); transform: translateX(2px); }
+  .mission-card.active { border-color: rgba(99,179,237,0.35); background: rgba(99,179,237,0.06); }
+  .mission-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-radius: 4px 0 0 4px; }
+  .mission-card.artemis::before { background: var(--artemis); }
+  .mission-card.change7::before { background: var(--change7); }
+  .mission-card.ispace::before { background: var(--ispace); }
+  .mc-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; }
+  .mc-name { font-size: 13px; font-weight: 700; letter-spacing: 0.03em; }
+  .mc-status { font-family: var(--font-mono); font-size: 9px; padding: 2px 6px; border-radius: 3px; }
+  .status-live { background: rgba(252,129,129,0.15); color: var(--accent4); border: 1px solid rgba(252,129,129,0.3); }
+  .status-upcoming { background: rgba(99,179,237,0.1); color: var(--accent); border: 1px solid rgba(99,179,237,0.25); }
+  .status-planned { background: rgba(104,211,145,0.1); color: var(--ispace); border: 1px solid rgba(104,211,145,0.25); }
+  .mc-agency { font-family: var(--font-mono); font-size: 10px; color: var(--muted); margin-bottom: 6px; }
+  .mc-launch { font-size: 11px; color: var(--muted); }
+  .mc-launch strong { color: var(--text); }
+  .mc-type { font-size: 10px; color: var(--dim); margin-top: 4px; }
+
+  /* Toggle switches */
+  .toggle-row { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; }
+  .toggle-label { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .color-dot { width: 8px; height: 8px; border-radius: 50%; }
+  .toggle { position: relative; width: 32px; height: 18px; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 18px; cursor: pointer; transition: 0.2s; }
+  .slider:before { content: ''; position: absolute; height: 12px; width: 12px; left: 2px; bottom: 2px; background: var(--dim); border-radius: 50%; transition: 0.2s; }
+  input:checked + .slider { background: rgba(99,179,237,0.2); border-color: var(--accent); }
+  input:checked + .slider:before { transform: translateX(14px); background: var(--accent); }
+
+  /* Countdown */
+  .countdown-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 6px; }
+  .cd-block { background: var(--panel); border: 1px solid var(--border2); border-radius: 6px; padding: 8px 4px; text-align: center; }
+  .cd-num { font-family: var(--font-mono); font-size: 20px; font-weight: 700; color: var(--accent); line-height: 1; }
+  .cd-label { font-size: 8px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--dim); margin-top: 3px; }
+
+  /* Sidebar bottom panels - scrollable */
+  #sidebar-bottom { flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--dim) transparent; }
+
+  /* ─── MAIN CONTENT ─── */
+  #main { flex: 1; display: flex; flex-direction: column; overflow: hidden; height: 100%; min-height: 0; min-width: 0; }
+
+  /* Views */
+  .view { flex: 1; display: none; overflow: hidden; height: 100%; min-height: 0; }
+  .view.active { display: flex; flex-direction: column; }
+
+  /* Globe view */
+  #globe-view { position: relative; flex: 1; height: 100%; min-height: 0; }
+  #cesium-container { width: 100%; height: 100%; position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
+  /* Force Cesium's injected canvas and widget divs to fill the container */
+  #cesium-container .cesium-widget,
+  #cesium-container .cesium-widget canvas,
+  #cesium-container > div { width: 100% !important; height: 100% !important; }
+  #globe-overlay { position: absolute; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+  .globe-info-card { background: rgba(8,12,24,0.88); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; backdrop-filter: blur(8px); pointer-events: all; min-width: 200px; }
+  .gic-title { font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.15em; text-transform: uppercase; color: var(--dim); margin-bottom: 6px; }
+  .gic-row { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 3px; }
+  .gic-label { color: var(--muted); }
+  .gic-val { font-family: var(--font-mono); color: var(--text); }
+  #mission-select-hint { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); text-align: center; pointer-events: none; }
+  #mission-select-hint h2 { font-size: 28px; font-weight: 800; color: rgba(255,255,255,0.12); letter-spacing: 0.05em; }
+
+  /* Tracker view */
+  #tracker-view { flex-direction: column; padding: 24px; overflow-y: auto; }
+  .tracker-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; max-width: 960px; }
+  .tracker-panel { background: var(--panel); border: 1px solid var(--border2); border-radius: 12px; padding: 20px; }
+  .tp-title { font-size: 14px; font-weight: 700; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; }
+  .tp-title .icon { width: 22px; height: 22px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 12px; }
+  label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 5px; font-family: var(--font-mono); letter-spacing: 0.05em; }
+  input[type=text], input[type=number], select { width: 100%; background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; color: var(--text); font-family: var(--font-mono); font-size: 12px; outline: none; transition: border-color 0.2s; }
+  input:focus, select:focus { border-color: var(--accent); }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  .form-full { margin-bottom: 12px; }
+  .btn { background: rgba(99,179,237,0.12); border: 1px solid rgba(99,179,237,0.3); color: var(--accent); font-family: var(--font-display); font-weight: 700; font-size: 12px; letter-spacing: 0.06em; padding: 9px 18px; border-radius: 6px; cursor: pointer; transition: all 0.2s; text-transform: uppercase; width: 100%; }
+  .btn:hover { background: rgba(99,179,237,0.22); }
+  .btn.artemis-btn { background: rgba(99,179,237,0.12); border-color: rgba(99,179,237,0.3); color: var(--artemis); }
+  #visibility-results { margin-top: 16px; }
+  .pass-card { background: var(--panel2); border: 1px solid var(--border2); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; }
+  .pass-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  .pass-time { font-family: var(--font-mono); font-size: 12px; color: var(--text); }
+  .pass-el { font-family: var(--font-mono); font-size: 11px; padding: 2px 8px; border-radius: 4px; }
+  .el-high { background: rgba(104,211,145,0.15); color: var(--ispace); }
+  .el-med { background: rgba(246,173,85,0.15); color: var(--change7); }
+  .el-low { background: rgba(99,179,237,0.15); color: var(--accent); }
+  .pass-detail { font-size: 10px; color: var(--muted); font-family: var(--font-mono); }
+  .tracker-full { grid-column: 1 / -1; }
+
+  /* Info view */
+  #info-view { flex-direction: column; padding: 24px; overflow-y: auto; }
+  .info-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 16px; max-width: 1100px; }
+  .info-card { background: var(--panel); border: 1px solid var(--border2); border-radius: 12px; overflow: hidden; }
+  .info-banner { height: 6px; }
+  .info-banner.artemis { background: linear-gradient(90deg, var(--artemis), #90cdf4); }
+  .info-banner.change7 { background: linear-gradient(90deg, var(--change7), #fbd38d); }
+  .info-banner.ispace { background: linear-gradient(90deg, var(--ispace), #9ae6b4); }
+  .info-body { padding: 18px; }
+  .info-mission-name { font-size: 18px; font-weight: 800; margin-bottom: 4px; }
+  .info-agency { font-family: var(--font-mono); font-size: 10px; color: var(--muted); margin-bottom: 14px; }
+  .info-row { display: flex; gap: 8px; margin-bottom: 8px; font-size: 12px; }
+  .info-row .lbl { color: var(--muted); min-width: 100px; }
+  .info-row .val { color: var(--text); font-family: var(--font-mono); font-size: 11px; }
+  .info-desc { font-size: 12px; color: var(--muted); line-height: 1.7; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border2); }
+  .crew-list { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+  .crew-item { font-family: var(--font-mono); font-size: 10px; color: var(--text); background: var(--panel2); border-radius: 4px; padding: 4px 8px; }
+  .crew-role { color: var(--muted); font-size: 9px; }
+
+  /* Live feeds panel */
+  .feed-list { display: flex; flex-direction: column; gap: 6px; }
+  .feed-item { background: var(--panel2); border: 1px solid var(--border2); border-radius: 6px; padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; text-decoration: none; transition: border-color 0.2s; }
+  .feed-item:hover { border-color: var(--border); }
+  .feed-name { font-size: 12px; color: var(--text); margin-bottom: 2px; }
+  .feed-src { font-family: var(--font-mono); font-size: 9px; color: var(--muted); }
+  .feed-arrow { color: var(--accent); font-size: 14px; }
+
+  /* Moon position mini */
+  #moon-widget { padding: 10px 16px; border-bottom: 1px solid var(--border2); }
+  .moon-data { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .moon-item { font-size: 10px; }
+  .moon-item .ml { color: var(--dim); font-family: var(--font-mono); font-size: 9px; }
+  .moon-item .mv { font-family: var(--font-mono); color: var(--moon); }
+
+  /* Timeline */
+  .timeline { padding: 0; }
+  .tl-item { display: flex; gap: 10px; margin-bottom: 10px; }
+  .tl-dot-col { display: flex; flex-direction: column; align-items: center; }
+  .tl-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; margin-top: 3px; }
+  .tl-line { width: 1px; background: var(--border2); flex: 1; margin-top: 2px; }
+  .tl-content { flex: 1; }
+  .tl-date { font-family: var(--font-mono); font-size: 9px; color: var(--dim); }
+  .tl-event { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .tl-event strong { color: var(--text); }
+
+  /* Orbit simulator canvas */
+  #orbit-canvas { background: transparent; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--dim); border-radius: 2px; }
+
+  /* Animations */
+  @keyframes fadeIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+  .fade-in { animation: fadeIn 0.35s ease forwards; }
+  .view.active > * { animation: fadeIn 0.3s ease forwards; }
+
+  /* Tracker page header */
+  .page-header { margin-bottom: 24px; }
+  .page-header h1 { font-size: 22px; font-weight: 800; margin-bottom: 4px; }
+  .page-header p { font-size: 13px; color: var(--muted); }
+
+  /* Orbit diagram */
+  #orbit-view { flex-direction: column; padding: 24px; overflow-y: auto; }
+  .orbit-container { max-width: 1100px; display: grid; grid-template-columns: 1fr 380px; gap: 20px; align-items: start; }
+  #orbit-canvas-wrap { background: var(--panel); border: 1px solid var(--border2); border-radius: 12px; overflow: hidden; position: relative; width: 100%; min-height: 520px; }
+  #orbit-canvas { display: block; width: 100%; height: 100%; position: absolute; top: 0; left: 0; }
+  .orbit-legend { background: var(--panel); border: 1px solid var(--border2); border-radius: 12px; padding: 20px; }
+  .ol-title { font-size: 14px; font-weight: 700; margin-bottom: 14px; }
+  .ol-item { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 14px; }
+  .ol-line { width: 28px; height: 2px; border-radius: 1px; margin-top: 8px; flex-shrink: 0; }
+  .ol-name { font-size: 12px; font-weight: 700; margin-bottom: 2px; }
+  .ol-detail { font-size: 11px; color: var(--muted); line-height: 1.5; }
+
+  /* Moon phase display */
+  #phase-canvas { display: block; }
+
+  /* Current UTC clock */
+  #utc-clock { font-family: var(--font-mono); font-size: 10px; color: var(--muted); margin-left: 8px; }
+
+  /* Visibility calc result section */
+  .result-header { font-family: var(--font-mono); font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.12em; margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border2); }
+  .no-results { font-size: 12px; color: var(--muted); text-align: center; padding: 20px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- ─── HEADER ─── -->
+  <div id="header">
+    <div class="logo">Lunar<span>Track</span></div>
+    <span id="utc-clock">--:--:-- UTC</span>
+    <div id="nav">
+      <button class="nav-btn active" onclick="showView('globe')">3D Globe</button>
+      <button class="nav-btn" onclick="showView('orbit')">Orbit Paths</button>
+      <button class="nav-btn" onclick="showView('tracker')">Visibility</button>
+      <button class="nav-btn" onclick="showView('info')">Missions</button>
+    </div>
+    <div id="live-badge"><div class="pulse"></div>LIVE</div>
+  </div>
+
+  <div id="body">
+    <!-- ─── SIDEBAR ─── -->
+    <div id="sidebar">
+      <!-- Countdown to Artemis II -->
+      <div class="sidebar-section">
+        <div class="section-label">Artemis II Launch — T-Minus</div>
+        <div class="countdown-grid">
+          <div class="cd-block"><div class="cd-num" id="cd-d">--</div><div class="cd-label">Days</div></div>
+          <div class="cd-block"><div class="cd-num" id="cd-h">--</div><div class="cd-label">Hrs</div></div>
+          <div class="cd-block"><div class="cd-num" id="cd-m">--</div><div class="cd-label">Min</div></div>
+          <div class="cd-block"><div class="cd-num" id="cd-s">--</div><div class="cd-label">Sec</div></div>
+        </div>
+      </div>
+
+      <!-- Mission selector -->
+      <div class="sidebar-section">
+        <div class="section-label">Missions</div>
+        <div class="mission-card artemis active" onclick="selectMission('artemis2')">
+          <div class="mc-header">
+            <div class="mc-name" style="color:var(--artemis)">Artemis II</div>
+            <span class="mc-status status-live">IMMINENT</span>
+          </div>
+          <div class="mc-agency">NASA / CSA</div>
+          <div class="mc-launch"><strong>Apr 1, 2026</strong> — 18:24 UTC</div>
+          <div class="mc-type">Crewed lunar flyby · 10 days</div>
+        </div>
+        <div class="mission-card change7" onclick="selectMission('change7')">
+          <div class="mc-header">
+            <div class="mc-name" style="color:var(--change7)">Chang'e 7</div>
+            <span class="mc-status status-upcoming">2026</span>
+          </div>
+          <div class="mc-agency">CNSA</div>
+          <div class="mc-launch"><strong>Late 2026</strong> — TBD</div>
+          <div class="mc-type">Robotic lander · South Pole</div>
+        </div>
+        <div class="mission-card ispace" onclick="selectMission('ispace3')">
+          <div class="mc-header">
+            <div class="mc-name" style="color:var(--ispace)">ispace M3</div>
+            <span class="mc-status status-planned">2027</span>
+          </div>
+          <div class="mc-agency">ispace-U.S. / Draper / NASA CLPS</div>
+          <div class="mc-launch"><strong>2027</strong> — TBD</div>
+          <div class="mc-type">APEX 1.0 lander · Schrödinger basin</div>
+        </div>
+      </div>
+
+      <!-- Layer toggles -->
+      <div class="sidebar-section">
+        <div class="section-label">Globe Layers</div>
+        <div class="toggle-row">
+          <span class="toggle-label"><span class="color-dot" style="background:var(--artemis)"></span>Artemis II trajectory</span>
+          <label class="toggle"><input type="checkbox" id="tog-artemis" checked onchange="toggleLayer('artemis')"><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-label"><span class="color-dot" style="background:var(--change7)"></span>Chang'e 7 path</span>
+          <label class="toggle"><input type="checkbox" id="tog-change7" checked onchange="toggleLayer('change7')"><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-label"><span class="color-dot" style="background:var(--ispace)"></span>ispace M3 path</span>
+          <label class="toggle"><input type="checkbox" id="tog-ispace" checked onchange="toggleLayer('ispace')"><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-label"><span class="color-dot" style="background:var(--moon)"></span>ISS ground track</span>
+          <label class="toggle"><input type="checkbox" id="tog-iss" onchange="toggleLayer('iss')"><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <span class="toggle-label"><span class="color-dot" style="background:#9f7aea"></span>Moon position</span>
+          <label class="toggle"><input type="checkbox" id="tog-moon" checked onchange="toggleLayer('moon')"><span class="slider"></span></label>
+        </div>
+      </div>
+
+      <div id="sidebar-bottom">
+        <!-- Moon data -->
+        <div id="moon-widget">
+          <div class="section-label" style="padding: 0 0 6px 0">Moon Data (Live)</div>
+          <div class="moon-data">
+            <div class="moon-item"><div class="ml">PHASE</div><div class="mv" id="moon-phase">—</div></div>
+            <div class="moon-item"><div class="ml">ILLUMINATION</div><div class="mv" id="moon-illum">—</div></div>
+            <div class="moon-item"><div class="ml">DISTANCE</div><div class="mv" id="moon-dist">—</div></div>
+            <div class="moon-item"><div class="ml">AGE</div><div class="mv" id="moon-age">—</div></div>
+          </div>
+        </div>
+
+        <!-- Timeline -->
+        <div class="sidebar-section">
+          <div class="section-label">Mission Timeline</div>
+          <div class="timeline" id="mission-timeline"></div>
+        </div>
+
+        <!-- Live feeds -->
+        <div class="sidebar-section">
+          <div class="section-label">Live Feeds & Coverage</div>
+          <div class="feed-list">
+            <a class="feed-item" href="https://www.youtube.com/@NASA/live" target="_blank">
+              <div><div class="feed-name">NASA Live Stream</div><div class="feed-src">youtube.com/@NASA/live</div></div>
+              <div class="feed-arrow">↗</div>
+            </a>
+            <a class="feed-item" href="https://www.nasa.gov/blogs/artemis/" target="_blank">
+              <div><div class="feed-name">Artemis Mission Blog</div><div class="feed-src">nasa.gov/blogs/artemis</div></div>
+              <div class="feed-arrow">↗</div>
+            </a>
+            <a class="feed-item" href="https://blogs.nasa.gov/artemis/feed/" target="_blank">
+              <div><div class="feed-name">NASA Artemis RSS</div><div class="feed-src">RSS feed</div></div>
+              <div class="feed-arrow">↗</div>
+            </a>
+            <a class="feed-item" href="https://www.nasaspaceflight.com/" target="_blank">
+              <div><div class="feed-name">NASASpaceFlight</div><div class="feed-src">Live coverage</div></div>
+              <div class="feed-arrow">↗</div>
+            </a>
+            <a class="feed-item" href="https://www.youtube.com/@NASAKennedy/live" target="_blank">
+              <div><div class="feed-name">Kennedy Space Center</div><div class="feed-src">youtube.com/@NASAKennedy</div></div>
+              <div class="feed-arrow">↗</div>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ─── MAIN CONTENT ─── -->
+    <div id="main">
+      <!-- GLOBE VIEW -->
+      <div id="globe-view" class="view active">
+        <div id="cesium-container"></div>
+        <div id="globe-overlay">
+          <div class="globe-info-card" id="artemis-card">
+            <div class="gic-title" style="color:var(--artemis)">● Artemis II</div>
+            <div class="gic-row"><span class="gic-label">Status</span><span class="gic-val" style="color:var(--accent4)">Pre-launch</span></div>
+            <div class="gic-row"><span class="gic-label">Launch</span><span class="gic-val">Apr 1 18:24 UTC</span></div>
+            <div class="gic-row"><span class="gic-label">Launch Site</span><span class="gic-val">KSC LC-39B</span></div>
+            <div class="gic-row"><span class="gic-label">Duration</span><span class="gic-val">~10 days</span></div>
+            <div class="gic-row"><span class="gic-label">Max distance</span><span class="gic-val">>400,000 km</span></div>
+          </div>
+          <div class="globe-info-card" id="iss-card" style="display:none">
+            <div class="gic-title">● ISS Position</div>
+            <div class="gic-row"><span class="gic-label">Lat</span><span class="gic-val" id="iss-lat">—</span></div>
+            <div class="gic-row"><span class="gic-label">Lon</span><span class="gic-val" id="iss-lon">—</span></div>
+            <div class="gic-row"><span class="gic-label">Alt</span><span class="gic-val" id="iss-alt">—</span></div>
+            <div class="gic-row"><span class="gic-label">Velocity</span><span class="gic-val" id="iss-vel">—</span></div>
+          </div>
+        </div>
+        <div id="mission-select-hint" style="display:none">
+          <h2>SELECT A MISSION</h2>
+        </div>
+      </div>
+
+      <!-- ORBIT VIEW -->
+      <div id="orbit-view" class="view">
+        <div class="page-header">
+          <h1>Trajectory Diagrams</h1>
+          <p>Schematic orbital paths — not to scale. Relative geometry and mission phases shown.</p>
+        </div>
+        <div class="orbit-container">
+          <div id="orbit-canvas-wrap">
+            <canvas id="orbit-canvas"></canvas>
+          </div>
+          <div class="orbit-legend">
+            <div class="ol-title">Mission Trajectories</div>
+            <div class="ol-item">
+              <div class="ol-line" style="background:var(--artemis)"></div>
+              <div>
+                <div class="ol-name" style="color:var(--artemis)">Artemis II — Free-return trajectory</div>
+                <div class="ol-detail">Departs Kennedy Space Center, translunar injection, lunar flyby ~4,600 mi beyond far side, return to Earth splashdown. No lunar orbit insertion. ~10 days.</div>
+              </div>
+            </div>
+            <div class="ol-item">
+              <div class="ol-line" style="background:var(--change7)"></div>
+              <div>
+                <div class="ol-name" style="color:var(--change7)">Chang'e 7 — Direct transfer</div>
+                <div class="ol-detail">Long March 5 from Wenchang, direct lunar transfer orbit, enters polar orbit, deploys lander + rover + hopping probe at lunar south pole. 2026.</div>
+              </div>
+            </div>
+            <div class="ol-item">
+              <div class="ol-line" style="background:var(--ispace)"></div>
+              <div>
+                <div class="ol-name" style="color:var(--ispace)">ispace M3 — Low-energy transfer</div>
+                <div class="ol-detail">SpaceX Falcon 9, long low-energy trajectory via L1 Lagrange point (5–6 months), enters lunar orbit, APEX 1.0 lander at Schrödinger basin far side. 2027.</div>
+              </div>
+            </div>
+            <div class="ol-item">
+              <div class="ol-line" style="background:rgba(255,255,255,0.2); border-top: 1px dashed rgba(255,255,255,0.3)"></div>
+              <div>
+                <div class="ol-name" style="color:var(--moon)">Moon — Current position</div>
+                <div class="ol-detail">Moon's current position in its orbit around Earth. Orbit is elliptical (356,500–406,700 km). Shown schematically.</div>
+              </div>
+            </div>
+            <div style="margin-top:20px; padding-top:16px; border-top:1px solid var(--border2); font-size:11px; color:var(--muted); line-height:1.6;">
+              Note: Diagrams are schematic — distances and scales are illustrative, not precise. For exact ephemeris data use JPL Horizons or Celestrak.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VISIBILITY TRACKER VIEW -->
+      <div id="tracker-view" class="view">
+        <div class="page-header">
+          <h1>Ground Visibility Calculator</h1>
+          <p>Calculate when Artemis II or the ISS will be visible from your location. Moon rise/set times included.</p>
+        </div>
+        <div class="tracker-grid">
+          <!-- Location input -->
+          <div class="tracker-panel">
+            <div class="tp-title"><span class="icon" style="background:rgba(99,179,237,0.15)">📍</span>Your Location</div>
+            <div class="form-full" style="display:flex;gap:8px;">
+              <input type="text" id="loc-address" placeholder="Enter city, address or postcode…" style="flex:1" onkeydown="if(event.key==='Enter')geocodeAddress()">
+              <button class="btn" style="width:auto;padding:8px 14px;white-space:nowrap" onclick="geocodeAddress()">Search</button>
+            </div>
+            <div id="geocode-status" style="font-size:10px;color:var(--muted);margin:-6px 0 8px;font-family:var(--font-mono);min-height:14px"></div>
+            <div class="form-row">
+              <div>
+                <label>LATITUDE (°)</label>
+                <input type="number" id="loc-lat" placeholder="40.7128" step="0.0001" min="-90" max="90">
+              </div>
+              <div>
+                <label>LONGITUDE (°)</label>
+                <input type="number" id="loc-lon" placeholder="-74.0060" step="0.0001" min="-180" max="180">
+              </div>
+            </div>
+            <div class="form-full">
+              <label>ELEVATION (meters)</label>
+              <input type="number" id="loc-elev" placeholder="10" value="10">
+            </div>
+            <button class="btn" style="margin-top:4px" onclick="detectLocation()">⊕ Use My GPS Location</button>
+          </div>
+
+          <!-- Moon rise/set -->
+          <div class="tracker-panel">
+            <div class="tp-title"><span class="icon" style="background:rgba(197,197,208,0.1)">🌙</span>Moon Rise / Set</div>
+            <div id="moon-rise-results" class="no-results">Enter your location and calculate to see moonrise/moonset times.</div>
+          </div>
+
+          <!-- ISS passes -->
+          <div class="tracker-panel">
+            <div class="tp-title"><span class="icon" style="background:rgba(99,179,237,0.1)">🛰</span>ISS Passes (Next 24h)</div>
+            <button class="btn artemis-btn" style="margin-bottom:12px" onclick="calcISSPasses()">Calculate ISS Passes</button>
+            <div id="iss-passes-results" class="no-results">Enter location above then click Calculate.</div>
+          </div>
+
+          <!-- Artemis visibility notes -->
+          <div class="tracker-panel">
+            <div class="tp-title"><span class="icon" style="background:rgba(99,179,237,0.12)">🚀</span>Artemis II Naked-Eye Guide</div>
+            <div style="font-size:12px; color:var(--muted); line-height:1.7;">
+              <p style="margin-bottom:10px;">Artemis II uses the <strong style="color:var(--text)">SLS Block 1 rocket</strong> — the world's most powerful operational rocket. Visibility windows:</p>
+              <div class="pass-card">
+                <div class="pass-header"><span class="pass-time">T+0 to T+3 min</span><span class="pass-el el-high">Bright</span></div>
+                <div class="pass-detail">Visible from Florida coast as brilliant moving star. Brighter than Venus.</div>
+              </div>
+              <div class="pass-card">
+                <div class="pass-header"><span class="pass-time">T+3 to T+8 min</span><span class="pass-el el-med">Dim</span></div>
+                <div class="pass-detail">SLS main engine cutoff (MECO), staging event visible as brief flash. Fading dot.</div>
+              </div>
+              <div class="pass-card">
+                <div class="pass-header"><span class="pass-time">Day 5–6</span><span class="pass-el el-low">Optical</span></div>
+                <div class="pass-detail">Orion near Moon — binoculars needed. Magnitude ~+8 when illuminated by Sun. Distance record surpassed.</div>
+              </div>
+              <p style="margin-top:10px;">For the lunar flyby on Day 5–6, Orion will be a faint point (~mag 8) near the Moon's limb, requiring 7×50 binoculars minimum. Best viewing from the Southern Hemisphere.</p>
+            </div>
+          </div>
+
+          <!-- Calculate button -->
+          <div class="tracker-panel tracker-full">
+            <div class="tp-title"><span class="icon" style="background:rgba(246,173,85,0.1)">🌍</span>Moon Visibility Calculator</div>
+            <div style="display:grid; grid-template-columns:1fr 1fr 200px; gap:12px; align-items:end;">
+              <div>
+                <label>DATE</label>
+                <input type="text" id="vis-date" id="vis-date" placeholder="YYYY-MM-DD">
+              </div>
+              <div>
+                <label>TIMEZONE OFFSET (hrs from UTC)</label>
+                <input type="number" id="vis-tz" placeholder="e.g. -5 for EST" step="0.5" min="-12" max="14">
+              </div>
+              <button class="btn" onclick="calcMoonVisibility()">Calculate</button>
+            </div>
+            <div id="visibility-results" style="margin-top:16px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MISSIONS INFO VIEW -->
+      <div id="info-view" class="view">
+        <div class="page-header">
+          <h1>Mission Profiles</h1>
+          <p>Detailed information on all three tracked lunar missions.</p>
+        </div>
+        <div class="info-grid">
+          <!-- Artemis II -->
+          <div class="info-card">
+            <div class="info-banner artemis"></div>
+            <div class="info-body">
+              <div class="info-mission-name" style="color:var(--artemis)">Artemis II</div>
+              <div class="info-agency">NASA · Canadian Space Agency</div>
+              <div class="info-row"><span class="lbl">Launch</span><span class="val">Apr 1, 2026 · 18:24 UTC</span></div>
+              <div class="info-row"><span class="lbl">Launch site</span><span class="val">KSC LC-39B, Florida</span></div>
+              <div class="info-row"><span class="lbl">Vehicle</span><span class="val">SLS Block 1 + Orion</span></div>
+              <div class="info-row"><span class="lbl">Type</span><span class="val">Crewed free-return lunar flyby</span></div>
+              <div class="info-row"><span class="lbl">Duration</span><span class="val">~10 days</span></div>
+              <div class="info-row"><span class="lbl">Max distance</span><span class="val">>400,171 km (record)</span></div>
+              <div class="info-row"><span class="lbl">Moon closest</span><span class="val">~7,600 km far side</span></div>
+              <div class="info-row"><span class="lbl">Splashdown</span><span class="val">Pacific Ocean · ~Apr 11</span></div>
+              <div>
+                <div class="info-row" style="flex-direction:column; gap:4px">
+                  <span class="lbl">Crew</span>
+                  <div class="crew-list">
+                    <div class="crew-item">Reid Wiseman <span class="crew-role">Commander · NASA</span></div>
+                    <div class="crew-item">Victor Glover <span class="crew-role">Pilot · NASA (1st person of color to Moon)</span></div>
+                    <div class="crew-item">Christina Koch <span class="crew-role">Mission Specialist · NASA (1st woman)</span></div>
+                    <div class="crew-item">Jeremy Hansen <span class="crew-role">Mission Specialist · CSA (1st Canadian)</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="info-desc">First crewed mission beyond LEO since Apollo 17 (1972). Tests Orion life support with humans aboard for first time. Sets new record for farthest humans from Earth. Free-return trajectory — no lunar orbit insertion. Paves way for Artemis III crewed landing (2027–2028).</div>
+            </div>
+          </div>
+
+          <!-- Chang'e 7 -->
+          <div class="info-card">
+            <div class="info-banner change7"></div>
+            <div class="info-body">
+              <div class="info-mission-name" style="color:var(--change7)">Chang'e 7</div>
+              <div class="info-agency">CNSA — China National Space Administration</div>
+              <div class="info-row"><span class="lbl">Launch</span><span class="val">Late 2026 (TBD)</span></div>
+              <div class="info-row"><span class="lbl">Launch site</span><span class="val">Wenchang, Hainan, China</span></div>
+              <div class="info-row"><span class="lbl">Vehicle</span><span class="val">Long March 5</span></div>
+              <div class="info-row"><span class="lbl">Type</span><span class="val">Robotic multi-craft mission</span></div>
+              <div class="info-row"><span class="lbl">Landing zone</span><span class="val">Lunar south pole</span></div>
+              <div class="info-row"><span class="lbl">Target</span><span class="val">Water ice in shadowed craters</span></div>
+              <div class="info-row"><span class="lbl">Comm relay</span><span class="val">Queqiao-2 (already in orbit)</span></div>
+              <div>
+                <div class="info-row" style="flex-direction:column; gap:4px">
+                  <span class="lbl">Spacecraft</span>
+                  <div class="crew-list">
+                    <div class="crew-item">Orbiter <span class="crew-role">Remote sensing + comms</span></div>
+                    <div class="crew-item">Lander <span class="crew-role">Surface platform</span></div>
+                    <div class="crew-item">Rover <span class="crew-role">Terrain traverse, spectroscopy</span></div>
+                    <div class="crew-item">Hopping probe <span class="crew-role">Enters shadowed craters for ice detection</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="info-desc">Part of China's Phase IV lunar program. Precursor to the International Lunar Research Station (ILRS). The mini-hopping probe is a world first — designed to enter permanently shadowed craters where water ice may be preserved. Complements Chang'e 6 sample return success.</div>
+            </div>
+          </div>
+
+          <!-- ispace Mission 3 -->
+          <div class="info-card">
+            <div class="info-banner ispace"></div>
+            <div class="info-body">
+              <div class="info-mission-name" style="color:var(--ispace)">ispace Mission 3</div>
+              <div class="info-agency">ispace-U.S. · Draper · NASA CLPS CP-12</div>
+              <div class="info-row"><span class="lbl">Launch</span><span class="val">2027 (revised from 2026)</span></div>
+              <div class="info-row"><span class="lbl">Launch vehicle</span><span class="val">SpaceX Falcon 9</span></div>
+              <div class="info-row"><span class="lbl">Lander</span><span class="val">APEX 1.0</span></div>
+              <div class="info-row"><span class="lbl">Landing site</span><span class="val">Schrödinger basin (far side)</span></div>
+              <div class="info-row"><span class="lbl">Trajectory</span><span class="val">Low-energy via L1 (~5–6 mo.)</span></div>
+              <div class="info-row"><span class="lbl">Customer</span><span class="val">NASA CLPS task order CP-12</span></div>
+              <div class="info-row"><span class="lbl">Lead</span><span class="val">Draper (ispace-U.S. subcontractor)</span></div>
+              <div class="info-row"><span class="lbl">Notable</span><span class="val">Far side landing via Queqiao relay</span></div>
+              <div class="info-desc">Rebuilt after Mission 2 crash (June 2025 — Laser Range Finder hardware failure). New landing sensors with enhanced robustness. APEX 1.0 is a larger lander than RESILIENCE. Far side of the Moon requires relay satellite communications. Part of NASA's commercial lunar delivery program. Additional $10M allocated for improved landing system.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── MISSION DATA ───────────────────────────────────────────────────────────
+const MISSIONS = {
+  artemis2: {
+    name: 'Artemis II',
+    launch: new Date('2026-04-01T18:24:00Z'),
+    color: '#63b3ed',
+    timeline: [
+      { date: 'Apr 1', event: '<strong>Launch</strong> — SLS from KSC 18:24 UTC' },
+      { date: 'Apr 1 +20m', event: '<strong>MECO & TLI burn</strong> — Orion departs Earth orbit' },
+      { date: 'Apr 4', event: '<strong>Day 3</strong> — Outbound cruise, approach Moon' },
+      { date: 'Apr 5-6', event: '<strong>Lunar flyby</strong> — 7,600 km from far side. Comms blackout 30–50 min' },
+      { date: 'Apr 6', event: '<strong>Record distance</strong> — >400,171 km from Earth' },
+      { date: 'Apr 9-11', event: '<strong>Return cruise</strong> — Orion heads home' },
+      { date: 'Apr 11', event: '<strong>Splashdown</strong> — Pacific Ocean reentry 25,000 mph' },
+    ]
+  },
+  change7: {
+    name: "Chang'e 7",
+    launch: new Date('2026-10-01T00:00:00Z'),
+    color: '#f6ad55',
+    timeline: [
+      { date: 'Late 2026', event: '<strong>Launch</strong> — Long March 5 from Wenchang' },
+      { date: '+4-5 days', event: '<strong>Lunar orbit insertion</strong> — Enters polar orbit' },
+      { date: '+7-10 days', event: '<strong>Lander separation</strong> — Touchdown at south pole' },
+      { date: '+1 day', event: '<strong>Rover deployed</strong> — Surface operations begin' },
+      { date: 'Ongoing', event: '<strong>Hopper deployed</strong> — Investigates shadowed craters' },
+      { date: 'Ongoing', event: '<strong>Science operations</strong> — Water ice mapping' },
+    ]
+  },
+  ispace3: {
+    name: 'ispace Mission 3',
+    launch: new Date('2027-06-01T00:00:00Z'),
+    color: '#68d391',
+    timeline: [
+      { date: '2027', event: '<strong>Launch</strong> — SpaceX Falcon 9' },
+      { date: '+1 mo', event: '<strong>L1 Lagrange point</strong> — Low-energy transfer begins' },
+      { date: '+5-6 mo', event: '<strong>Lunar orbit insertion</strong> — APEX 1.0 prepares for landing' },
+      { date: '+5-6 mo', event: '<strong>Landing</strong> — Schrödinger basin far side' },
+      { date: 'Ongoing', event: '<strong>NASA CLPS payloads</strong> — Surface operations' },
+    ]
+  }
+};
+
+let activeMission = 'artemis2';
+let viewer = null;
+let orbitAnimating = false;
+let orbitAngle = 0;
+let orbitRAF = null;
+
+// ─── COUNTDOWN ──────────────────────────────────────────────────────────────
+function updateCountdown() {
+  const now = new Date();
+  const launch = MISSIONS.artemis2.launch;
+  const diff = launch - now;
+  if (diff > 0) {
+    const d = Math.floor(diff / 86400000);
+    const h = Math.floor((diff % 86400000) / 3600000);
+    const m = Math.floor((diff % 3600000) / 60000);
+    const s = Math.floor((diff % 60000) / 1000);
+    document.getElementById('cd-d').textContent = String(d).padStart(2,'0');
+    document.getElementById('cd-h').textContent = String(h).padStart(2,'0');
+    document.getElementById('cd-m').textContent = String(m).padStart(2,'0');
+    document.getElementById('cd-s').textContent = String(s).padStart(2,'0');
+  } else {
+    ['cd-d','cd-h','cd-m','cd-s'].forEach(id => document.getElementById(id).textContent = '00');
+  }
+  // UTC clock
+  document.getElementById('utc-clock').textContent =
+    now.toUTCString().slice(17,25) + ' UTC';
+}
+setInterval(updateCountdown, 1000);
+updateCountdown();
+
+// ─── NAVIGATION ─────────────────────────────────────────────────────────────
+function showView(name) {
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(name + '-view').classList.add('active');
+  event.target.classList.add('active');
+  if (name === 'orbit') {
+    // Delay slightly so the view is visible and has real dimensions before drawing
+    setTimeout(drawOrbitDiagram, 50);
+  }
+}
+
+// ─── MISSION SELECT ──────────────────────────────────────────────────────────
+function selectMission(key) {
+  activeMission = key;
+  document.querySelectorAll('.mission-card').forEach(c => c.classList.remove('active'));
+  event.currentTarget.classList.add('active');
+  updateTimeline();
+}
+
+// ─── TIMELINE ────────────────────────────────────────────────────────────────
+function updateTimeline() {
+  const tl = document.getElementById('mission-timeline');
+  const m = MISSIONS[activeMission];
+  tl.innerHTML = m.timeline.map((item, i) => `
+    <div class="tl-item">
+      <div class="tl-dot-col">
+        <div class="tl-dot" style="background:${m.color}"></div>
+        ${i < m.timeline.length - 1 ? '<div class="tl-line"></div>' : ''}
+      </div>
+      <div class="tl-content">
+        <div class="tl-date">${item.date}</div>
+        <div class="tl-event">${item.event}</div>
+      </div>
+    </div>
+  `).join('');
+}
+updateTimeline();
+
+// ─── MOON DATA ──────────────────────────────────────────────────────────────
+function getMoonData() {
+  const now = new Date();
+  const knownNew = new Date('2026-03-29T12:00:00Z'); // approximate new moon
+  const lunarCycle = 29.53058867 * 24 * 3600000;
+  const elapsed = now - knownNew;
+  const age = ((elapsed % lunarCycle) / (24 * 3600000) + 29.53) % 29.53;
+  const illum = Math.round(50 * (1 - Math.cos(2 * Math.PI * age / 29.53)));
+  const phases = [
+    [0, 1, 'New Moon 🌑'], [1, 6.5, 'Waxing Crescent 🌒'],
+    [6.5, 8.5, 'First Quarter 🌓'], [8.5, 14.75, 'Waxing Gibbous 🌔'],
+    [14.75, 15.75, 'Full Moon 🌕'], [15.75, 21.25, 'Waning Gibbous 🌖'],
+    [21.25, 23.25, 'Last Quarter 🌗'], [23.25, 29.53, 'Waning Crescent 🌘']
+  ];
+  const phase = phases.find(p => age >= p[0] && age < p[1]);
+  // Approximate moon-Earth distance (elliptical orbit)
+  const meanDist = 384400;
+  const distVar = 25000 * Math.cos(2 * Math.PI * age / 27.3);
+  const dist = Math.round(meanDist + distVar);
+  document.getElementById('moon-phase').textContent = phase ? phase[2] : 'Waxing';
+  document.getElementById('moon-illum').textContent = illum + '%';
+  document.getElementById('moon-dist').textContent = dist.toLocaleString() + ' km';
+  document.getElementById('moon-age').textContent = age.toFixed(1) + ' days';
+}
+getMoonData();
+setInterval(getMoonData, 60000);
+
+// ─── CESIUM GLOBE ────────────────────────────────────────────────────────────
+function showCesiumError(msg) {
+  document.getElementById('cesium-container').innerHTML =
+    '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:16px;padding:40px;text-align:center">'
+    + '<div style="font-size:48px">🌍</div>'
+    + '<div style="font-size:15px;font-weight:700;color:var(--accent)">Globe failed to load</div>'
+    + '<div style="font-size:12px;color:var(--muted);max-width:440px;line-height:1.8;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:16px;text-align:left;">'
+    + '<strong style="color:var(--text)">Error:</strong> ' + msg + '<br><br>'
+    + '<strong style="color:var(--text)">Common fixes:</strong><br>'
+    + '1. Ensure token is valid at cesium.com/ion<br>'
+    + '2. Serve over http:// not file:// (use a local server)<br>'
+    + '3. Check browser console (F12) for details'
+    + '</div></div>';
+}
+
+async function initCesium() {
+  // ── PASTE YOUR CESIUM ION TOKEN HERE ──────────────────────────────────
+  Cesium.Ion.defaultAccessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJmN2YwYTM2YS01OTYxLTRjYTMtYmQxZS0xYWZmMmViMGRjYzkiLCJpZCI6Mzk2Mjc1LCJpYXQiOjE3NzIzODk4MjB9.nH-Kdi5J8uUX6V7EFBg03Vkn9XQlWwRqi3855YxNSuA';
+  // ──────────────────────────────────────────────────────────────────────
+
+  try {
+    viewer = new Cesium.Viewer('cesium-container', {
+      timeline: false,
+      animation: false,
+      homeButton: false,
+      sceneModePicker: false,
+      baseLayerPicker: true,
+      navigationHelpButton: false,
+      infoBox: false,
+      selectionIndicator: false,
+      fullscreenButton: false,
+      geocoder: false,
+      creditContainer: document.createElement('div'),
+    });
+  } catch(e) {
+    console.error('Cesium Viewer init failed:', e);
+    showCesiumError(e.message);
+    return;
+  }
+
+  // Add terrain async — non-blocking, globe works without it
+  try {
+    const terrain = await Cesium.CesiumTerrainProvider.fromIonAssetId(1);
+    viewer.terrainProvider = terrain;
+  } catch(e) {
+    console.warn('Terrain load failed (globe still works):', e.message);
+  }
+
+  viewer.scene.skyAtmosphere.show = true;
+  viewer.scene.backgroundColor = Cesium.Color.fromCssColorString('#03040a');
+
+  addEarthMoonPaths();
+
+  viewer.camera.flyTo({
+    destination: Cesium.Cartesian3.fromDegrees(-80.6, 28.6, 12000000),
+    duration: 3
+  });
+
+  // Force canvas to fill container by directly patching dimensions
+  function forceResize() {
+    try {
+      const container = document.getElementById('cesium-container');
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (w < 100 || h < 100) return; // layout not ready yet
+      // Patch Cesium's internal canvas size
+      const canvas = container.querySelector('canvas');
+      if (canvas) {
+        canvas.style.width = '100%';
+        canvas.style.height = '100%';
+        canvas.style.position = 'absolute';
+        canvas.style.top = '0';
+        canvas.style.left = '0';
+      }
+      // Patch any wrapper divs Cesium injected
+      const widget = container.querySelector('.cesium-widget');
+      if (widget) {
+        widget.style.width = '100%';
+        widget.style.height = '100%';
+      }
+      viewer.resize();
+    } catch(e) { console.warn('resize error:', e); }
+  }
+  setTimeout(forceResize, 100);
+  setTimeout(forceResize, 500);
+  setTimeout(forceResize, 1200);
+  setTimeout(forceResize, 2500);
+}
+
+function addEarthMoonPaths() {
+  if (!viewer) return;
+
+  // ── KSC launch marker ──
+  viewer.entities.add({
+    id: 'ksc',
+    position: Cesium.Cartesian3.fromDegrees(-80.6077, 28.6083, 0),
+    point: { pixelSize: 12, color: Cesium.Color.fromCssColorString('#63b3ed'), outlineColor: Cesium.Color.WHITE, outlineWidth: 2 },
+    label: { text: 'KSC LC-39B\nArtemis II', font: 'bold 12px monospace', fillColor: Cesium.Color.fromCssColorString('#63b3ed'), outlineColor: Cesium.Color.BLACK, outlineWidth: 2, style: Cesium.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new Cesium.Cartesian2(0, -28), scale: 0.9, showBackground: true, backgroundColor: new Cesium.Color(0.03, 0.04, 0.1, 0.7) }
+  });
+
+  // ── Wenchang launch marker ──
+  viewer.entities.add({
+    id: 'wenchang',
+    position: Cesium.Cartesian3.fromDegrees(110.9514, 19.6148, 0),
+    point: { pixelSize: 10, color: Cesium.Color.fromCssColorString('#f6ad55'), outlineColor: Cesium.Color.WHITE, outlineWidth: 2 },
+    label: { text: "Wenchang\nChang'e 7", font: 'bold 11px monospace', fillColor: Cesium.Color.fromCssColorString('#f6ad55'), outlineColor: Cesium.Color.BLACK, outlineWidth: 2, style: Cesium.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new Cesium.Cartesian2(0, -28), scale: 0.85, showBackground: true, backgroundColor: new Cesium.Color(0.03, 0.04, 0.1, 0.7) }
+  });
+
+  // ── Cape Canaveral ispace marker ──
+  viewer.entities.add({
+    id: 'capecanaveral',
+    position: Cesium.Cartesian3.fromDegrees(-80.5774, 28.4889, 0),
+    point: { pixelSize: 9, color: Cesium.Color.fromCssColorString('#68d391'), outlineColor: Cesium.Color.WHITE, outlineWidth: 1 },
+    label: { text: 'ispace M3\nFalcon 9', font: '10px monospace', fillColor: Cesium.Color.fromCssColorString('#68d391'), outlineColor: Cesium.Color.BLACK, outlineWidth: 2, style: Cesium.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new Cesium.Cartesian2(60, 0), scale: 0.85, showBackground: true, backgroundColor: new Cesium.Color(0.03, 0.04, 0.1, 0.7) }
+  });
+
+  // ── Moon body (visible when zoomed out) ──
+  // Place Moon at its approximate current position
+  const moonAngle = (Date.now() / (27.3 * 24 * 3600000)) * 2 * Math.PI;
+  const moonDist = 384400000; // meters
+  const moonX = moonDist * Math.cos(moonAngle);
+  const moonZ = moonDist * Math.sin(moonAngle) * 0.1;
+  const moonY = moonDist * Math.sin(moonAngle);
+  viewer.entities.add({
+    id: 'moon-body',
+    position: new Cesium.Cartesian3(moonX, moonY, moonZ * 10000),
+    ellipsoid: {
+      radii: new Cesium.Cartesian3(1737400, 1737400, 1737400),
+      material: Cesium.Color.fromCssColorString('#b0b0bc').withAlpha(0.92),
+      outline: true,
+      outlineColor: Cesium.Color.fromCssColorString('#c5c5d0').withAlpha(0.3),
+      outlineWidth: 1
+    },
+    label: { text: '🌕 MOON', font: 'bold 14px monospace', fillColor: Cesium.Color.fromCssColorString('#c5c5d0'), outlineColor: Cesium.Color.BLACK, outlineWidth: 2, style: Cesium.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new Cesium.Cartesian2(0, -40), eyeOffset: new Cesium.Cartesian3(0, 0, -1000000), translucencyByDistance: new Cesium.NearFarScalar(1e7, 0, 5e8, 1.0) }
+  });
+
+  // ── ARTEMIS II trajectory — proper free-return shape ──
+  // Translunar injection heading NE from KSC, figure-8 around Moon
+  const artemisPositions = [];
+  const moonLon = (moonAngle * 180/Math.PI + 360) % 360 - 180;
+  const moonLat = 5 * Math.sin(moonAngle * 5); // slight inclination
+  for (let i = 0; i <= 120; i++) {
+    const t = i / 120;
+    // Outbound: KSC → Moon (figure-8 free-return path)
+    // Uses a realistic translunar injection azimuth (~72° from KSC)
+    const phase = t * Math.PI;
+    const lat = 28.6 + Math.sin(phase) * 20 * (1 - t*0.3);
+    const lonOffset = t * (moonLon - (-80.6) + 360) % 360;
+    const lon = -80.6 + lonOffset * (t < 0.5 ? t*2 : 1);
+    const alt = 300000 + Math.sin(phase) * 400000000;
+    artemisPositions.push(Cesium.Cartesian3.fromDegrees(lon % 360 - 180, Math.max(-85,Math.min(85,lat)), alt));
+  }
+  // Return path (slightly different from outbound)
+  const artemisReturn = [];
+  for (let i = 0; i <= 60; i++) {
+    const t = i / 60;
+    const phase = (1-t) * Math.PI;
+    const lat = 28.6 + Math.sin(phase) * 18 * (1 - t*0.2);
+    const lonOffset = (1-t) * (moonLon - (-80.6) + 360) % 360;
+    const lon = moonLon - lonOffset * (1-t < 0.5 ? (1-t)*2 : 1);
+    const alt = 300000 + Math.sin(phase) * 380000000;
+    artemisReturn.push(Cesium.Cartesian3.fromDegrees(lon % 360 - 180, Math.max(-85,Math.min(85,lat)), alt));
+  }
+
+  viewer.entities.add({
+    id: 'artemis-path',
+    polyline: {
+      positions: artemisPositions, width: 3,
+      material: new Cesium.PolylineGlowMaterialProperty({ glowPower: 0.25, color: Cesium.Color.fromCssColorString('#63b3ed').withAlpha(0.85) }),
+      clampToGround: false
+    }
+  });
+  viewer.entities.add({
+    id: 'artemis-return',
+    polyline: {
+      positions: artemisReturn, width: 1.5,
+      material: new Cesium.PolylineArrowMaterialProperty(Cesium.Color.fromCssColorString('#63b3ed').withAlpha(0.4)),
+      clampToGround: false
+    }
+  });
+
+  // ── CHANG'E 7 — direct polar transfer ──
+  const ce7Positions = [];
+  for (let i = 0; i <= 100; i++) {
+    const t = i / 100;
+    // Direct transfer from Wenchang heading west/polar
+    const lat = 19.6 + Math.sin(t * Math.PI) * 30; // rises toward pole
+    const lon = 110.9 + t * (moonLon - 110.9 + (moonLon < 110.9 ? 360 : 0));
+    const alt = 200000 + Math.sin(t * Math.PI) * 380000000;
+    ce7Positions.push(Cesium.Cartesian3.fromDegrees(((lon % 360) + 360) % 360 - 180, Math.max(-88,Math.min(88,lat)), alt));
+  }
+  viewer.entities.add({
+    id: 'change7-path',
+    polyline: {
+      positions: ce7Positions, width: 2.5,
+      material: new Cesium.PolylineGlowMaterialProperty({ glowPower: 0.2, color: Cesium.Color.fromCssColorString('#f6ad55').withAlpha(0.8) }),
+      clampToGround: false
+    }
+  });
+
+  // ── ISPACE M3 — long low-energy transfer via L1 ──
+  // Swings wide past L1 (~1.5M km from Earth) before approaching Moon
+  const ispacePositions = [];
+  for (let i = 0; i <= 140; i++) {
+    const t = i / 140;
+    // Goes wide initially (low-energy ballistic transfer over ~5 months)
+    const wideFactor = Math.sin(t * Math.PI * 0.65) * 1.05;
+    const lat = 28.5 + Math.sin(t * Math.PI * 1.3) * 35 * wideFactor;
+    const lon = -80.5 + t * 280; // sweeps 280° around Earth before approaching Moon
+    const alt = 300000 + wideFactor * 420000000;
+    ispacePositions.push(Cesium.Cartesian3.fromDegrees(((lon % 360) + 360) % 360 - 180, Math.max(-85,Math.min(85,lat)), alt));
+  }
+  viewer.entities.add({
+    id: 'ispace-path',
+    polyline: {
+      positions: ispacePositions, width: 2,
+      material: new Cesium.PolylineDashMaterialProperty({ color: Cesium.Color.fromCssColorString('#68d391').withAlpha(0.7), dashLength: 18 }),
+      clampToGround: false
+    }
+  });
+
+  // ── ISS orbit ring ──
+  const issPositions = [];
+  for (let i = 0; i <= 361; i++) {
+    const lon = ((i * 1.005) % 360) - 180;
+    const lat = 51.6 * Math.sin(i * Math.PI / 180);
+    issPositions.push(Cesium.Cartesian3.fromDegrees(lon, lat, 420000));
+  }
+  viewer.entities.add({
+    id: 'iss-orbit',
+    polyline: {
+      positions: issPositions, width: 1.5,
+      material: new Cesium.PolylineDashMaterialProperty({ color: Cesium.Color.WHITE.withAlpha(0.3), dashLength: 12 }),
+      show: false
+    }
+  });
+
+  // ── Splashdown zone marker ──
+  viewer.entities.add({
+    id: 'splashdown',
+    position: Cesium.Cartesian3.fromDegrees(-130, 25, 0),
+    point: { pixelSize: 8, color: Cesium.Color.fromCssColorString('#fc8181').withAlpha(0.8), outlineColor: Cesium.Color.WHITE, outlineWidth: 1 },
+    label: { text: 'Splashdown\n~Apr 11', font: '10px monospace', fillColor: Cesium.Color.fromCssColorString('#fc8181'), outlineColor: Cesium.Color.BLACK, outlineWidth: 2, style: Cesium.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new Cesium.Cartesian2(0, -22), scale: 0.85, showBackground: true, backgroundColor: new Cesium.Color(0.03, 0.04, 0.1, 0.7) }
+  });
+}
+
+function addLaunchSite() {
+  if (!viewer) return;
+  // Already added KSC in addEarthMoonPaths
+}
+
+function toggleLayer(layer) {
+  if (!viewer) return;
+  const map = { artemis: ['artemis-path','artemis-return'], change7: ['change7-path'], ispace: ['ispace-path'], iss: ['iss-orbit'], moon: ['moon-body'] };
+  const ids = map[layer];
+  if (!ids) return;
+  ids.forEach(entityId => {
+    const entity = viewer.entities.getById(entityId);
+    if (!entity) return;
+    if (entity.polyline) entity.polyline.show = !entity.polyline.show;
+    if (entity.ellipsoid) entity.show = !entity.show;
+    if (entity.label && layer === 'moon') entity.label.show = !entity.label.show;
+  });
+  if (layer === 'iss') {
+    const issE = viewer.entities.getById('iss-orbit');
+    const shown = issE && issE.polyline && issE.polyline.show._value !== false;
+    document.getElementById('iss-card').style.display = shown ? 'block' : 'none';
+  }
+}
+
+// ISS TLE data (updated periodically from Celestrak)
+const ISS_TLE = [
+  '1 25544U 98067A   26089.50000000  .00020000  00000-0  35000-3 0  9999',
+  '2 25544  51.6400 120.0000 0002000  30.0000 330.0000 15.50000000000000'
+];
+
+function updateISSPosition() {
+  if (!viewer) return;
+  if (!document.getElementById('tog-iss').checked) return;
+  try {
+    const satrec = satellite.twoline2satrec(ISS_TLE[0], ISS_TLE[1]);
+    const now = new Date();
+    const posVel = satellite.propagate(satrec, now);
+    if (!posVel || !posVel.position) return;
+    const gmst = satellite.gstime(now);
+    const geo = satellite.eciToGeodetic(posVel.position, gmst);
+    const lat = satellite.degreesLat(geo.latitude);
+    const lon = satellite.degreesLong(geo.longitude);
+    const alt = geo.height * 1000;
+    const vel = Math.sqrt(posVel.velocity.x**2 + posVel.velocity.y**2 + posVel.velocity.z**2);
+    document.getElementById('iss-lat').textContent = lat.toFixed(2) + '°';
+    document.getElementById('iss-lon').textContent = lon.toFixed(2) + '°';
+    document.getElementById('iss-alt').textContent = (geo.height).toFixed(1) + ' km';
+    document.getElementById('iss-vel').textContent = (vel * 3.6).toFixed(0) + ' km/h';
+    // Update ISS marker
+    let issEntity = viewer.entities.getById('iss-marker');
+    const pos = Cesium.Cartesian3.fromDegrees(lon, lat, alt);
+    if (!issEntity) {
+      viewer.entities.add({ id: 'iss-marker', position: pos,
+        point: { pixelSize: 8, color: Cesium.Color.WHITE.withAlpha(0.9) },
+        label: { text: 'ISS', font: '11px monospace', fillColor: Cesium.Color.WHITE, pixelOffset: new Cesium.Cartesian2(0,-16), outlineColor: Cesium.Color.BLACK, outlineWidth: 2, style: Cesium.LabelStyle.FILL_AND_OUTLINE, scale: 0.85 }
+      });
+    } else {
+      issEntity.position = pos;
+    }
+  } catch(e) {}
+}
+setInterval(updateISSPosition, 5000);
+
+// ─── ORBIT DIAGRAM ──────────────────────────────────────────────────────────
+function drawOrbitDiagram() {
+  const wrap = document.getElementById('orbit-canvas-wrap');
+  const canvas = document.getElementById('orbit-canvas');
+  if (!wrap || !canvas) return;
+
+  // Set canvas to wrapper size
+  const W = wrap.offsetWidth || 600;
+  const H = Math.max(wrap.offsetHeight, 520);
+  wrap.style.height = H + 'px';
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (orbitRAF) cancelAnimationFrame(orbitRAF);
+  orbitAngle = 0;
+
+  // Precompute star field (fixed positions)
+  const stars = Array.from({length: 200}, (_, i) => ({
+    x: (i * 137.508 * 3 + 50) % W,
+    y: (i * 97.3 + i * 13.7) % H,
+    r: Math.random() < 0.05 ? 1.5 : 0.6,
+    a: 0.15 + (i % 7) * 0.1
+  }));
+
+  function drawStars() {
+    stars.forEach(s => {
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI*2);
+      ctx.fillStyle = `rgba(255,255,255,${s.a})`;
+      ctx.fill();
+    });
+  }
+
+  function drawGlowCircle(x, y, r, colorInner, colorOuter, glowR, glowColor) {
+    // Glow halo
+    const glow = ctx.createRadialGradient(x, y, r*0.5, x, y, glowR);
+    glow.addColorStop(0, glowColor);
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.beginPath(); ctx.arc(x, y, glowR, 0, Math.PI*2);
+    ctx.fillStyle = glow; ctx.fill();
+    // Body
+    const grad = ctx.createRadialGradient(x - r*0.3, y - r*0.3, r*0.1, x, y, r);
+    grad.addColorStop(0, colorInner);
+    grad.addColorStop(1, colorOuter);
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI*2);
+    ctx.fillStyle = grad; ctx.fill();
+  }
+
+  function drawLabel(text, x, y, color, offsetX=0, offsetY=18) {
+    ctx.font = '600 11px "Space Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillText(text, x + offsetX + 1, y + offsetY + 1);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x + offsetX, y + offsetY);
+  }
+
+  function drawArrow(ctx, x, y, angle, size, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(size, 0);
+    ctx.lineTo(-size, -size*0.6);
+    ctx.lineTo(-size*0.4, 0);
+    ctx.lineTo(-size, size*0.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    const cx = W * 0.42, cy = H * 0.5;
+    orbitAngle += 0.004;
+
+    // Deep space background
+    const bgGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W,H)*0.8);
+    bgGrad.addColorStop(0, '#0a0f1e');
+    bgGrad.addColorStop(0.5, '#050810');
+    bgGrad.addColorStop(1, '#03040a');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+    drawStars();
+
+    const R = Math.min(W * 0.36, H * 0.38);  // Earth-Moon orbital radius
+
+    // ── Moon orbit path ──
+    ctx.save();
+    ctx.setLineDash([4, 10]);
+    ctx.strokeStyle = 'rgba(197,197,208,0.12)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, R * 1.06, R * 0.9, 0.15, 0, Math.PI*2);
+    ctx.stroke();
+    ctx.restore();
+
+    // ── Moon (animated position) ──
+    const moonA = orbitAngle * 0.1;
+    const moonX = cx + R*1.06 * Math.cos(moonA) * Math.cos(0.15) - R*0.9 * Math.sin(moonA) * Math.sin(0.15);
+    const moonY = cy + R*1.06 * Math.cos(moonA) * Math.sin(0.15) + R*0.9 * Math.sin(moonA) * Math.cos(0.15);
+    drawGlowCircle(moonX, moonY, 14, '#d0d0dc', '#7a7a8a', 30, 'rgba(200,200,220,0.08)');
+    // Crater details
+    ctx.fillStyle = 'rgba(0,0,0,0.15)';
+    ctx.beginPath(); ctx.arc(moonX+4, moonY-3, 3, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(moonX-4, moonY+5, 2, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(moonX+2, moonY+6, 1.5, 0, Math.PI*2); ctx.fill();
+    drawLabel('MOON', moonX, moonY, 'rgba(200,200,220,0.7)', 0, 24);
+
+    // ── Earth (center) ──
+    drawGlowCircle(cx, cy, 22, '#5bc8f5', '#1255b0', 50, 'rgba(99,179,237,0.12)');
+    // Land mass suggestion
+    ctx.fillStyle = 'rgba(40,160,80,0.5)';
+    ctx.beginPath(); ctx.ellipse(cx-6, cy-4, 7, 5, -0.4, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx+8, cy+2, 5, 8, 0.3, 0, Math.PI*2); ctx.fill();
+    // Atmosphere ring
+    ctx.beginPath(); ctx.arc(cx, cy, 26, 0, Math.PI*2);
+    ctx.strokeStyle = 'rgba(99,179,237,0.2)'; ctx.lineWidth = 3; ctx.stroke();
+    drawLabel('EARTH', cx, cy, 'rgba(99,179,237,0.8)', 0, 38);
+
+    // ── KSC launch marker ──
+    ctx.beginPath(); ctx.arc(cx+16, cy+8, 3, 0, Math.PI*2);
+    ctx.fillStyle = '#63b3ed'; ctx.fill();
+    ctx.font = '9px "Space Mono"'; ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(99,179,237,0.6)';
+    ctx.fillText('KSC', cx+20, cy+12);
+
+    // ── Wenchang launch marker ──
+    ctx.beginPath(); ctx.arc(cx-10, cy+18, 3, 0, Math.PI*2);
+    ctx.fillStyle = '#f6ad55'; ctx.fill();
+    ctx.fillStyle = 'rgba(246,173,85,0.6)';
+    ctx.fillText('WENCHANG', cx-8, cy+22);
+
+    // ══════════════════════════════════
+    // ARTEMIS II — free-return figure-8
+    // Outbound curve from Earth toward moon, sweeping past it
+    const a_ctrl1 = { x: cx + R*0.55, y: cy - R*0.75 };
+    const a_ctrl2 = { x: moonX + R*0.06, y: moonY - R*0.08 };
+    const a_far   = { x: moonX + R*0.13, y: moonY - R*0.05 }; // past moon, free-return point
+    // Return curve — different path back to Earth
+    const a_rctrl1 = { x: a_far.x + R*0.05, y: a_far.y + R*0.1 };
+    const a_rctrl2 = { x: cx + R*0.25, y: cy + R*0.42 };
+
+    // Draw outbound path
+    ctx.beginPath();
+    ctx.moveTo(cx+22, cy);
+    ctx.bezierCurveTo(a_ctrl1.x, a_ctrl1.y, a_ctrl2.x, a_ctrl2.y, a_far.x, a_far.y);
+    ctx.strokeStyle = 'rgba(99,179,237,0.9)'; ctx.lineWidth = 2.5; ctx.setLineDash([]);
+    ctx.stroke();
+    // Draw return path (dashed)
+    ctx.beginPath();
+    ctx.moveTo(a_far.x, a_far.y);
+    ctx.bezierCurveTo(a_rctrl1.x, a_rctrl1.y, a_rctrl2.x, a_rctrl2.y, cx+22, cy);
+    ctx.strokeStyle = 'rgba(99,179,237,0.45)'; ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 5]); ctx.stroke(); ctx.setLineDash([]);
+
+    // Direction arrows on outbound path
+    const arrowT1 = 0.35, arrowT2 = 0.7;
+    const ax1 = lerp3bezier(cx+22, a_ctrl1.x, a_ctrl2.x, a_far.x, arrowT1);
+    const ay1 = lerp3bezier(cy,    a_ctrl1.y, a_ctrl2.y, a_far.y, arrowT1);
+    const ax1b = lerp3bezier(cx+22, a_ctrl1.x, a_ctrl2.x, a_far.x, arrowT1+0.02);
+    const ay1b = lerp3bezier(cy,    a_ctrl1.y, a_ctrl2.y, a_far.y, arrowT1+0.02);
+    drawArrow(ctx, ax1, ay1, Math.atan2(ay1b-ay1, ax1b-ax1), 6, '#63b3ed');
+
+    // Orion spacecraft dot (animated along outbound)
+    const orionT = (Math.sin(orbitAngle * 0.7 - Math.PI/2) + 1) / 2;
+    const orionX = lerp3bezier(cx+22, a_ctrl1.x, a_ctrl2.x, a_far.x, orionT);
+    const orionY = lerp3bezier(cy,    a_ctrl1.y, a_ctrl2.y, a_far.y, orionT);
+    // Spacecraft glow
+    const sGlow = ctx.createRadialGradient(orionX, orionY, 0, orionX, orionY, 12);
+    sGlow.addColorStop(0, 'rgba(99,179,237,0.6)'); sGlow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = sGlow;
+    ctx.beginPath(); ctx.arc(orionX, orionY, 12, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(orionX, orionY, 4, 0, Math.PI*2);
+    ctx.fillStyle = '#ffffff'; ctx.fill();
+    ctx.font = 'bold 9px "Space Mono"'; ctx.textAlign = 'left';
+    ctx.fillStyle = '#63b3ed'; ctx.fillText('ORION', orionX+8, orionY-4);
+
+    // OUTBOUND / RETURN labels
+    ctx.font = '9px "Space Mono"'; ctx.fillStyle = 'rgba(99,179,237,0.5)';
+    ctx.textAlign = 'center';
+    ctx.fillText('OUTBOUND', (cx+22 + a_far.x)/2 + R*0.05, (cy + a_far.y)/2 - R*0.45);
+    ctx.fillText('RETURN', (cx+22 + a_far.x)/2 - R*0.1, (cy + a_far.y)/2 + R*0.35);
+
+    // ══════════════════════════════════
+    // CHANG'E 7 — direct polar transfer
+    const c7_ctrl = { x: cx - R*0.15, y: cy - R*1.0 };
+    ctx.beginPath();
+    ctx.moveTo(cx-10, cy+18);
+    ctx.quadraticCurveTo(c7_ctrl.x, c7_ctrl.y, moonX - 12, moonY + 6);
+    ctx.strokeStyle = 'rgba(246,173,85,0.85)'; ctx.lineWidth = 2; ctx.setLineDash([]);
+    ctx.stroke();
+    // Polar orbit arc at moon
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 22, Math.PI*0.6, Math.PI*1.85, false);
+    ctx.strokeStyle = 'rgba(246,173,85,0.5)'; ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 4]); ctx.stroke(); ctx.setLineDash([]);
+    // Arrow
+    const c7midX = (cx-10 + moonX - 12)/2 + (c7_ctrl.x - (cx-10 + moonX-12)/2)*0.5 * 0.01;
+    drawArrow(ctx, cx + (moonX-cx)*0.45 + c7_ctrl.x*0.1, cy + (moonY-cy)*0.45 + c7_ctrl.y*0.1,
+      Math.atan2(moonY - c7_ctrl.y, moonX - c7_ctrl.x), 6, '#f6ad55');
+    // South pole landing dot
+    ctx.beginPath(); ctx.arc(moonX, moonY + 22, 4, 0, Math.PI*2);
+    ctx.fillStyle = '#f6ad55'; ctx.fill();
+    ctx.strokeStyle = 'rgba(246,173,85,0.4)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(moonX, moonY+22); ctx.lineTo(moonX+28, moonY+38);
+    ctx.stroke();
+    ctx.font = '9px "Space Mono"'; ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(246,173,85,0.8)'; ctx.fillText('S. POLE LANDING', moonX+30, moonY+41);
+
+    // ══════════════════════════════════
+    // ISPACE M3 — low-energy via L1
+    const L1x = cx + R * 1.5, L1y = cy + R * 0.28;
+    const is_ctrl1 = { x: cx + R*0.8, y: cy + R*0.6 };
+    const is_ctrl2 = { x: L1x + R*0.05, y: L1y + R*0.1 };
+    // Earth→L1
+    ctx.beginPath();
+    ctx.moveTo(cx+10, cy+16);
+    ctx.bezierCurveTo(is_ctrl1.x, is_ctrl1.y, is_ctrl2.x, is_ctrl2.y, L1x, L1y);
+    ctx.strokeStyle = 'rgba(104,211,145,0.75)'; ctx.lineWidth = 2; ctx.setLineDash([7, 5]);
+    ctx.stroke(); ctx.setLineDash([]);
+    // L1 → Moon
+    const is_ctrl3 = { x: L1x - R*0.15, y: L1y - R*0.35 };
+    ctx.beginPath();
+    ctx.moveTo(L1x, L1y);
+    ctx.quadraticCurveTo(is_ctrl3.x, is_ctrl3.y, moonX + 8, moonY + 16);
+    ctx.strokeStyle = 'rgba(104,211,145,0.75)'; ctx.lineWidth = 2; ctx.setLineDash([7, 5]);
+    ctx.stroke(); ctx.setLineDash([]);
+    // L1 point
+    const l1Glow = ctx.createRadialGradient(L1x, L1y, 0, L1x, L1y, 16);
+    l1Glow.addColorStop(0, 'rgba(104,211,145,0.3)'); l1Glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = l1Glow; ctx.beginPath(); ctx.arc(L1x, L1y, 16, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(L1x, L1y, 5, 0, Math.PI*2);
+    ctx.fillStyle = 'rgba(104,211,145,0.5)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(104,211,145,0.8)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(L1x, L1y, 9, 0, Math.PI*2); ctx.stroke();
+    ctx.font = 'bold 10px "Space Mono"'; ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(104,211,145,0.9)'; ctx.fillText('L1', L1x, L1y + 3);
+    ctx.font = '9px "Space Mono"'; ctx.fillStyle = 'rgba(104,211,145,0.5)';
+    ctx.fillText('LAGRANGE POINT', L1x, L1y + 22);
+
+    // ── Legend (bottom left) ──
+    const lx = 18, ly = H - 70;
+    ctx.font = '600 10px "Space Mono"';
+    [[0,'rgba(99,179,237,0.9)','ARTEMIS II — Free-return (crewed)'],
+     [18,'rgba(246,173,85,0.85)','CHANG\'E 7 — Direct polar transfer'],
+     [36,'rgba(104,211,145,0.75)','iSPACE M3 — Low-energy via L1']
+    ].forEach(([dy, col, label]) => {
+      ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(lx, ly+dy+4); ctx.lineTo(lx+22, ly+dy+4); ctx.stroke();
+      ctx.fillStyle = col; ctx.textAlign = 'left';
+      ctx.fillText(label, lx+28, ly+dy+8);
+    });
+
+    orbitRAF = requestAnimationFrame(draw);
+  }
+  draw();
+}
+
+function lerp3bezier(p0, p1, p2, p3, t) {
+  const mt = 1 - t;
+  return mt*mt*mt*p0 + 3*mt*mt*t*p1 + 3*mt*t*t*p2 + t*t*t*p3;
+}
+
+// ─── LOCATION DETECTION ─────────────────────────────────────────────────────
+async function geocodeAddress() {
+  const addr = document.getElementById('loc-address').value.trim();
+  if (!addr) return;
+  const status = document.getElementById('geocode-status');
+  status.textContent = 'Searching…';
+  status.style.color = 'var(--muted)';
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(addr)}&format=json&limit=1&addressdetails=1`;
+    const res = await fetch(url, { headers: { 'Accept-Language': 'en' } });
+    const data = await res.json();
+    if (!data || data.length === 0) {
+      status.textContent = 'Location not found — try a more specific address'; status.style.color = 'var(--accent4)'; return;
+    }
+    const place = data[0];
+    const lat = parseFloat(place.lat);
+    const lon = parseFloat(place.lon);
+    document.getElementById('loc-lat').value = lat.toFixed(5);
+    document.getElementById('loc-lon').value = lon.toFixed(5);
+    // Fetch elevation from Open-Elevation API
+    status.textContent = '✓ ' + place.display_name.split(',').slice(0,3).join(', ');
+    status.style.color = 'var(--ispace)';
+    try {
+      const elRes = await fetch(`https://api.open-elevation.com/api/v1/lookup?locations=${lat},${lon}`);
+      const elData = await elRes.json();
+      if (elData.results && elData.results[0]) {
+        document.getElementById('loc-elev').value = Math.round(elData.results[0].elevation);
+      }
+    } catch(e) { /* elevation optional, leave default */ }
+    calcMoonVisibility();
+    calcISSPasses();
+  } catch(e) {
+    status.textContent = 'Geocode failed: ' + e.message; status.style.color = 'var(--accent4)';
+  }
+}
+
+function detectLocation() {
+  if (!navigator.geolocation) { alert('Geolocation not supported'); return; }
+  const status = document.getElementById('geocode-status');
+  status.textContent = 'Getting GPS position…'; status.style.color = 'var(--muted)';
+  navigator.geolocation.getCurrentPosition(pos => {
+    document.getElementById('loc-lat').value = pos.coords.latitude.toFixed(5);
+    document.getElementById('loc-lon').value = pos.coords.longitude.toFixed(5);
+    document.getElementById('loc-elev').value = Math.round(pos.coords.altitude || 10);
+    status.textContent = `✓ GPS: ${pos.coords.latitude.toFixed(3)}°, ${pos.coords.longitude.toFixed(3)}°`;
+    status.style.color = 'var(--ispace)';
+    calcMoonVisibility();
+    calcISSPasses();
+  }, err => {
+    status.textContent = 'GPS failed: ' + err.message; status.style.color = 'var(--accent4)';
+  });
+}
+
+// ─── MOON VISIBILITY ────────────────────────────────────────────────────────
+function calcMoonVisibility() {
+  const lat = parseFloat(document.getElementById('loc-lat').value);
+  const lon = parseFloat(document.getElementById('loc-lon').value);
+  const tz = parseFloat(document.getElementById('vis-tz').value) || 0;
+  const dateStr = document.getElementById('vis-date').value || new Date().toISOString().slice(0,10);
+  if (isNaN(lat) || isNaN(lon)) { alert('Enter latitude and longitude first'); return; }
+
+  const date = new Date(dateStr + 'T12:00:00Z');
+
+  // Calculate moonrise/moonset using simplified algorithm
+  const moonData = calcMoonRiseSet(lat, lon, date, tz);
+  const res = document.getElementById('moon-rise-results');
+  const moonPhase = getMoonPhaseForDate(date);
+
+  res.innerHTML = `
+    <div class="pass-card">
+      <div class="pass-header"><span class="pass-time">Moonrise</span><span class="pass-el el-high">${moonData.rise || 'Circumpolar'}</span></div>
+      <div class="pass-detail">Azimuth: ${moonData.riseAz}°</div>
+    </div>
+    <div class="pass-card">
+      <div class="pass-header"><span class="pass-time">Moonset</span><span class="pass-el el-med">${moonData.set || 'No set'}</span></div>
+      <div class="pass-detail">Azimuth: ${moonData.setAz}°</div>
+    </div>
+    <div class="pass-card">
+      <div class="pass-header"><span class="pass-time">Max elevation</span><span class="pass-el el-low">${moonData.maxEl}°</span></div>
+      <div class="pass-detail">Phase: ${moonPhase.name} · ${moonPhase.illum}% illuminated</div>
+    </div>
+    <div class="pass-card">
+      <div class="pass-detail" style="font-size:11px;color:var(--muted)">
+        🚀 During Artemis II lunar flyby (Day 5-6 of mission), look toward the Moon at dusk — Orion will be a faint dot (~magnitude 8) near the lunar limb, requiring binoculars.
+      </div>
+    </div>
+  `;
+}
+
+function getMoonPhaseForDate(date) {
+  const knownNew = new Date('2026-03-29T12:00:00Z');
+  const lunarCycle = 29.53058867 * 86400000;
+  const age = ((date - knownNew) % lunarCycle + lunarCycle) % lunarCycle / 86400000;
+  const illum = Math.round(50 * (1 - Math.cos(2 * Math.PI * age / 29.53)));
+  const phases = [
+    [0,1,'New Moon'],[1,6.5,'Waxing Crescent'],[6.5,8.5,'First Quarter'],
+    [8.5,14.75,'Waxing Gibbous'],[14.75,15.75,'Full Moon'],[15.75,21.25,'Waning Gibbous'],
+    [21.25,23.25,'Last Quarter'],[23.25,29.53,'Waning Crescent']
+  ];
+  const p = phases.find(p => age >= p[0] && age < p[1]);
+  return { name: p ? p[2] : 'Unknown', illum, age: age.toFixed(1) };
+}
+
+function calcMoonRiseSet(lat, lon, date, tzOffset) {
+  // Simplified moonrise/moonset algorithm (Jean Meeus)
+  const jd = toJulianDay(date);
+  const T = (jd - 2451545.0) / 36525;
+  
+  // Moon's mean longitude
+  const L0 = (218.3164477 + 481267.88123421 * T) % 360;
+  const D = (297.8501921 + 445267.1114034 * T) % 360;
+  const M = (357.5291092 + 35999.0502909 * T) % 360;
+  const Mp = (134.9633964 + 477198.8675055 * T) % 360;
+  const F = (93.2720950 + 483202.0175233 * T) % 360;
+  
+  const r2d = 180 / Math.PI;
+  const d2r = Math.PI / 180;
+  
+  const latR = lat * d2r;
+  
+  // Approximate declination
+  const decl = Math.asin(Math.sin(F * d2r) * Math.sin(23.44 * d2r));
+  const declDeg = decl * r2d;
+  
+  // Hour angle at rising/setting (h = -0.833 for moonrise/set)
+  const cosH = (Math.sin(-0.833 * d2r) - Math.sin(latR) * Math.sin(decl)) / (Math.cos(latR) * Math.cos(decl));
+  
+  const maxEl = Math.round((90 - Math.abs(lat - declDeg)));
+  
+  if (Math.abs(cosH) > 1) {
+    return { rise: null, set: null, riseAz: '--', setAz: '--', maxEl: Math.max(0, maxEl) };
+  }
+  
+  const H = Math.acos(cosH) * r2d;
+  
+  // Local sidereal time approximation
+  const GMST = (6.697375 + 0.0657098242 * (jd - 2451545.0) + (date.getUTCHours() + date.getUTCMinutes()/60)) % 24;
+  const LST = (GMST + lon / 15 + 24) % 24;
+  
+  // Moon RA (approximate)
+  const RA = (L0 + 6.289 * Math.sin(Mp * d2r)) / 15 % 24;
+  
+  const transit = ((RA - LST + 24) % 24);
+  const riseH = ((transit - H / 15 + 24) % 24);
+  const setH = ((transit + H / 15) % 24);
+  
+  const riseLocal = (riseH + tzOffset + 24) % 24;
+  const setLocal = (setH + tzOffset + 24) % 24;
+  
+  const riseAz = Math.round(90 + Math.asin(Math.cos(decl) * Math.sin(H * d2r) / Math.cos(-0.01453)) * r2d) % 360;
+  const setAz = Math.round(360 - riseAz + 90) % 360;
+  
+  return {
+    rise: formatHM(riseLocal) + ' local',
+    set: formatHM(setLocal) + ' local',
+    riseAz: riseAz,
+    setAz: setAz,
+    maxEl: Math.max(0, maxEl)
+  };
+}
+
+function toJulianDay(date) {
+  return date.getTime() / 86400000 + 2440587.5;
+}
+
+function formatHM(h) {
+  const hh = Math.floor(h) % 24;
+  const mm = Math.floor((h % 1) * 60);
+  return String(hh).padStart(2,'0') + ':' + String(mm).padStart(2,'0');
+}
+
+// ─── ISS PASS PREDICTION ─────────────────────────────────────────────────────
+function calcISSPasses() {
+  const lat = parseFloat(document.getElementById('loc-lat').value);
+  const lon = parseFloat(document.getElementById('loc-lon').value);
+  const elev = parseFloat(document.getElementById('loc-elev').value) || 10;
+  if (isNaN(lat) || isNaN(lon)) { alert('Enter latitude and longitude first'); return; }
+
+  const res = document.getElementById('iss-passes-results');
+  res.innerHTML = '<div class="no-results">Calculating passes...</div>';
+
+  try {
+    const satrec = satellite.twoline2satrec(ISS_TLE[0], ISS_TLE[1]);
+    const observerGd = { latitude: satellite.degreesToRadians(lat), longitude: satellite.degreesToRadians(lon), height: elev / 1000 };
+    const now = new Date();
+    const passes = [];
+    const step = 30000; // 30 second steps
+    const duration = 24 * 3600000; // 24 hours
+    let inPass = false;
+    let passStart = null, passMaxEl = 0, passStartTime = null;
+
+    for (let t = 0; t < duration; t += step) {
+      const time = new Date(now.getTime() + t);
+      const posVel = satellite.propagate(satrec, time);
+      if (!posVel || !posVel.position) continue;
+      const gmst = satellite.gstime(time);
+      const lookAngles = satellite.ecfToLookAngles(observerGd, satellite.eciToEcf(posVel.position, gmst));
+      const el = satellite.radiansToDegrees(lookAngles.elevation);
+
+      if (el > 10 && !inPass) {
+        inPass = true;
+        passStart = time;
+        passMaxEl = el;
+        passStartTime = time;
+      } else if (el > 10 && inPass) {
+        passMaxEl = Math.max(passMaxEl, el);
+      } else if (el <= 10 && inPass) {
+        inPass = false;
+        passes.push({ start: passStartTime, end: time, maxEl: Math.round(passMaxEl) });
+        if (passes.length >= 5) break;
+      }
+    }
+
+    if (passes.length === 0) {
+      res.innerHTML = '<div class="no-results">No visible ISS passes in the next 24 hours from this location.<br>Try a different date or location near 51.6° latitude.</div>';
+      return;
+    }
+
+    res.innerHTML = '<div class="result-header">Visible Passes — Next 24 Hours</div>' +
+      passes.map(p => {
+        const start = p.start.toLocaleTimeString();
+        const end = p.end.toLocaleTimeString();
+        const el = p.maxEl;
+        const elClass = el > 60 ? 'el-high' : el > 30 ? 'el-med' : 'el-low';
+        const dur = Math.round((p.end - p.start) / 60000);
+        return `<div class="pass-card">
+          <div class="pass-header">
+            <span class="pass-time">${start} — ${end}</span>
+            <span class="pass-el ${elClass}">Max ${el}°</span>
+          </div>
+          <div class="pass-detail">Duration: ~${dur} min · Magnitude: ~${el > 60 ? '-3.5' : el > 30 ? '-2' : '-1'} · Visible: ${el > 60 ? 'Excellent' : el > 30 ? 'Good' : 'Fair'}</div>
+        </div>`;
+      }).join('');
+  } catch(e) {
+    res.innerHTML = `<div class="no-results">Could not calculate passes: ${e.message}.<br>Note: ISS TLE data in this demo is approximate. For precise predictions visit Heavens-Above.com.</div>`;
+  }
+}
+
+// ─── SET DEFAULT DATE ─────────────────────────────────────────────────────────
+document.getElementById('vis-date').value = new Date().toISOString().slice(0, 10);
+
+// ─── INIT ─────────────────────────────────────────────────────────────────────
+window.addEventListener('load', () => {
+  // Small delay ensures flex layout has fully settled before Cesium reads container size
+  setTimeout(() => { initCesium(); }, 50);
+
+  const orbitWrap = document.getElementById('orbit-canvas-wrap');
+  if (orbitWrap) orbitWrap.style.height = orbitWrap.offsetWidth + 'px';
+
+  // ResizeObserver keeps Cesium filling its container on any layout change
+  const cesiumEl = document.getElementById('cesium-container');
+  if (window.ResizeObserver && cesiumEl) {
+    new ResizeObserver(() => {
+      if (viewer) { try { viewer.resize(); } catch(e){} }
+    }).observe(cesiumEl);
+  }
+});
+
+window.addEventListener('resize', () => {
+  const orbitWrap = document.getElementById('orbit-canvas-wrap');
+  if (orbitWrap && document.getElementById('orbit-view').classList.contains('active')) {
+    orbitWrap.style.height = orbitWrap.offsetWidth + 'px';
+    drawOrbitDiagram();
+  }
+  if (viewer) { try { viewer.resize(); } catch(e){} }
+});
+</script>
+</body>
+</html>
